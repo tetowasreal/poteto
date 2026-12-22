@@ -52,6 +52,16 @@ test('미루면 1시간 뒤 다시 알리고, 마감이 임박하면 미룰 수 
   assert.match(await w.press(T, 'todo:snooze:1'), /미룰 수 없어요/);
 });
 
+test('미뤄 둔 동안에는 다른 알림 시점이 와도 알리지 않고, 끝날 때 한 번만 알린다', async () => {
+  const w = new World('2026-12-24T10:00');
+  await w.run(T, '설정', { 알림: '3시간, 2시간', 브리핑: '끄기' });
+  await add(w, '상담', '18:00');
+  await w.advanceTo('2026-12-24T15:10');
+  await w.press(T, 'todo:snooze:1');
+  assert.deepEqual((await w.advanceTo('2026-12-24T17:30')).map(([t]) => t), ['12-24 16:10']);
+  assert.deepEqual([...w.store.sentOffsets(1)].sort(), [120, 180]);
+});
+
 test('봇이 꺼져 있던 동안 밀린 알림은 한 번만 보낸다', async () => {
   const w = new World('2026-12-20T10:00');
   await add(w, '생기부', '12/24 18:00');
@@ -157,4 +167,23 @@ test('마감을 입력하는 동안 해석 결과를 보여준다', async () => 
 test('모든 명령어에 응답한다', async () => {
   const w = new World('2026-12-21T10:00');
   for (const c of ['도움말', '설정', '오늘', '이번주', '목록', '과제 학생']) assert.ok(await w.run(T, c), c);
+});
+
+test('처음 쓴 명령어가 입력 오류로 끝나도 알림 연결을 확인한다', async () => {
+  const w = new World('2026-12-21T10:00');
+  assert.match(await add(w, '공문', '언젠가'), /확인해 주세요/);
+  assert.match(w.dms[0]!.text, /알림 연결 확인/);
+
+  const b = new World('2026-12-21T10:00');
+  b.dmError.set(T, { status: 403, code: 50278 });
+  const reply = await add(b, '공문', '언젠가');
+  assert.match(reply, /확인해 주세요[\s\S]*알림을 보낼 수 없어요/);
+});
+
+test('없는 명령어와 빈 입력에도 안내한다', async () => {
+  const w = new World('2026-12-21T10:00');
+  await add(w, '공문', '12/24 18:00');
+  assert.match(await w.run(T, '없는명령'), /쓸 수 없는 명령어/);
+  assert.match(await w.run(T, '삭제', { 일정: '  ' }), /목록에서 골라/);
+  assert.equal(w.store.openTodos(T).length, 1);
 });
