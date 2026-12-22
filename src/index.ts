@@ -26,7 +26,10 @@ client.once(Events.ClientReady, async (ready) => {
   } catch (error) {
     console.error('명령어를 등록하지 못했습니다. 알림은 계속 보내지만, 새 명령어가 보이지 않을 수 있습니다.', error);
   }
-  console.log(`내 계정에 추가하기: https://discord.com/oauth2/authorize?client_id=${ready.application.id}`);
+  console.log(`1. 내 계정에 추가하기: https://discord.com/oauth2/authorize?client_id=${ready.application.id}`);
+  // 사용자가 봇을 추가해도 디스코드는 봇에게 알려주지 않는다(공개 웹 주소가 있어야 받는 웹훅으로만 옴).
+  // 그래서 봇이 먼저 인사할 수 없으니, 대화를 바로 여는 주소를 함께 알려준다.
+  console.log(`2. 추가한 뒤 봇과 대화 열기: https://discord.com/users/${ready.user.id} (프로필에서 메시지 버튼 누르기)`);
 });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
