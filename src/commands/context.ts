@@ -11,6 +11,8 @@ export interface Context {
 /** 자동완성으로 고른 값('#12')이면 번호로, 직접 입력했으면 제목으로 찾는다. */
 export function pick<T extends { id: number; title: string }>(items: T[], input: string, what: string): T {
   const text = input.trim();
+  // 빈 입력은 모든 제목에 포함되므로, 하나뿐인 일정이 엉뚱하게 골라지지 않도록 막는다.
+  if (!text) throw new InputError(`${what}을(를) 입력할 때 뜨는 목록에서 골라 주세요.`);
   const id = text.match(/^#(\d+)$/);
   const matches = id
     ? items.filter((i) => i.id === Number(id[1]))

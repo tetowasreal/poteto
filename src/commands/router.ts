@@ -12,14 +12,18 @@ export async function handleInteraction(i: Interaction, ctx: Context) {
     else if (i.isChatInputCommand()) await command(i, ctx);
     else if (i.isButton()) await button(i, ctx);
   } catch (error) {
-    const known = error instanceof InputError;
-    if (!known) console.error('명령 처리 중 오류:', error);
-    if (i.isAutocomplete() || !i.isRepliable()) return;
-    const reply = known
-      ? notice('확인해 주세요', error.message, 'urgent')
-      : notice('문제가 생겼어요', '잠시 뒤 다시 시도해 주세요.', 'urgent');
-    await (i.deferred || i.replied ? i.followUp(reply) : i.reply(reply)).catch((e) => console.error('오류 안내 실패:', e));
+    await replyError(i, error);
   }
+}
+
+async function replyError(i: Interaction, error: unknown) {
+  const known = error instanceof InputError;
+  if (!known) console.error('명령 처리 중 오류:', error);
+  if (i.isAutocomplete() || !i.isRepliable()) return;
+  const reply = known
+    ? notice('확인해 주세요', error.message, 'urgent')
+    : notice('문제가 생겼어요', '잠시 뒤 다시 시도해 주세요.', 'urgent');
+  await (i.deferred || i.replied ? i.followUp(reply) : i.reply(reply)).catch((e) => console.error('오류 안내 실패:', e));
 }
 
 async function command(i: ChatInputCommandInteraction, ctx: Context) {
@@ -33,19 +37,30 @@ async function command(i: ChatInputCommandInteraction, ctx: Context) {
   const user = store.ensureUser(i.user.id);
   if (isNew) skipPassedBriefing(user.id, user.briefing, ctx);
 
-  if (i.commandName === '과제') await homeworkCommand(i, ctx);
-  else await plannerCommands[i.commandName]?.(i, ctx);
+  // 처음 쓴 명령어가 입력 오류로 끝나도 연결 확인은 해야 한다. 다음부터는 처음 쓰는 사람이 아니기 때문이다.
+  try {
+    if (i.commandName === '과제') await homeworkCommand(i, ctx);
+    else {
+      const handler = plannerCommands[i.commandName];
+      if (!handler) throw new InputError('지금은 쓸 수 없는 명령어예요. 디스코드를 껐다 켠 뒤 `/도움말`을 확인해 주세요.');
+      await handler(i, ctx);
+    }
+  } catch (error) {
+    if (!isNew) throw error;
+    await replyError(i, error);
+  }
   if (isNew) await checkReachable();
 
   // 명령어 응답은 되는데 봇이 먼저 보내는 DM은 막힌 경우가 있다. 마감을 놓치기 전에 처음 쓸 때 확인한다.
   async function checkReachable() {
     const result = await notifier.send(i.user.id, notice('👋 알림 연결 확인', '앞으로 알림은 이렇게 개인 메시지로 와요. 사용법은 `/도움말`에서 볼 수 있어요.'));
     if (result === 'sent') return;
-    await i.followUp(notice(
+    const warning = notice(
       '⚠️ 알림을 보낼 수 없어요',
       '명령어는 쓸 수 있지만 봇이 먼저 메시지를 보내지 못해서 마감 알림이 오지 않아요. 봇을 차단하지 않았는지 확인하고, 봇과 같은 서버에 들어가서 서버의 개인정보 설정에서 다이렉트 메시지를 허용해 주세요.',
       'urgent',
-    ));
+    );
+    await (i.deferred || i.replied ? i.followUp(warning) : i.reply(warning));
   }
 }
 

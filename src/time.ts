@@ -134,10 +134,13 @@ export function parseDue(input: string, nowMs: number): number {
     due = now.plus(relative[2] === '분' ? { minutes: Number(relative[1]) } : { hours: Number(relative[1]) }).startOf('minute');
   } else {
     const m = text.match(CLOCK);
-    const date = readDate(m ? text.replace(m[0], ' ').replace(/\s+/g, ' ').trim() : text, now);
+    const dateText = m ? text.replace(m[0], ' ').replace(/\s+/g, ' ').trim() : text;
+    const date = readDate(dateText, now);
     if (!date) throw unknown;
     const clock = m ? readClock(m, true) : { hour: 23, minute: 59 };
     due = date.plus({ hours: clock.hour, minutes: clock.minute });
+    // 금요일 저녁에 '금요일 17시'라고 쓰면 오늘이 아니라 다음 주 금요일이다.
+    if (due.toMillis() <= nowMs && /^[월화수목금토일]요일$/.test(dateText)) due = due.plus({ weeks: 1 });
   }
 
   if (due.toMillis() <= nowMs) {

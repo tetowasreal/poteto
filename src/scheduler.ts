@@ -1,4 +1,4 @@
-import cron from 'node-cron';
+import cron, { type ScheduledTask } from 'node-cron';
 import { ANNOUNCE, type Assignment, type Member, type Store, type Todo } from './db.js';
 import type { Notifier } from './notifier.js';
 import { ZONE, kst, nextWeekly, offsetsToSend } from './time.js';
@@ -15,10 +15,30 @@ export class Scheduler {
     private now: () => number = Date.now,
   ) {}
 
+  private tasks: ScheduledTask[] = [];
+  private running = new Set<Promise<void>>();
+
   start() {
     const options = { timezone: ZONE, noOverlap: true };
-    cron.schedule('* * * * *', () => this.checkDeadlines(), options);
-    cron.schedule('* * * * *', () => this.checkBriefings(), options);
+    this.tasks = [
+      cron.schedule('* * * * *', () => this.track(this.checkDeadlines()), options),
+      cron.schedule('* * * * *', () => this.track(this.checkBriefings()), options),
+    ];
+  }
+
+  /** 새 작업을 막고, 하던 작업이 끝날 때까지 기다린다. DB를 닫기 전에 불러야 한다. */
+  async stop() {
+    await Promise.all(this.tasks.map((t) => t.stop()));
+    await Promise.all(this.running);
+  }
+
+  private async track(job: Promise<void>) {
+    this.running.add(job);
+    try {
+      await job;
+    } finally {
+      this.running.delete(job);
+    }
   }
 
   async checkDeadlines() {
@@ -63,9 +83,11 @@ export class Scheduler {
     const user = this.store.findUser(userId);
     if (!todo || todo.doneAt || !user) return;
 
+    // 미뤄 둔 동안에는 알리지 않는다. 그사이 지나간 시점은 미루기가 끝날 때 한 번에 묶여 나간다.
+    if (todo.snoozeUntil !== null && todo.snoozeUntil > now) return;
     const from = Math.max(todo.alertFrom, user.alertFrom);
     const offsets = offsetsToSend(todo.dueAt, user.offsets, from, now, this.store.sentOffsets(id));
-    const snoozed = todo.snoozeUntil !== null && todo.snoozeUntil <= now;
+    const snoozed = todo.snoozeUntil !== null;
     if (!offsets.length && !snoozed) return;
 
     // 봇이 꺼진 사이 여러 시점이 밀렸어도 알림은 한 번만 보낸다.
