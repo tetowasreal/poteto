@@ -1,8 +1,8 @@
 import cron, { type ScheduledTask } from 'node-cron';
-import { ANNOUNCE, type Assignment, type Member, type Store, type Todo } from './db.js';
+import type { Store, Todo } from './db.js';
 import type { Notifier } from './notifier.js';
 import { ZONE, kst, nextWeekly, offsetsToSend } from './time.js';
-import { assignmentNotice, assignmentStatus, todayView, todoAlert } from './views.js';
+import { todayView, todoAlert } from './views.js';
 
 /** 봇이 늦게 켜졌을 때 아침 브리핑을 뒤늦게라도 보내는 한도 */
 const BRIEFING_GRACE_MINUTES = 180;
@@ -49,7 +49,6 @@ export class Scheduler {
         console.log(`반복 일정 ${todo.id}의 다음 회차 ${next.id}을(를) 만들었습니다.`);
       });
     }
-    for (const a of this.store.openAssignments()) await this.guard(`과제 ${a.id}`, () => this.handleAssignment(a));
   }
 
   async checkBriefings() {
@@ -94,33 +93,5 @@ export class Scheduler {
     if ((await this.notifier.send(userId, todoAlert(todo, now))) === 'failed') return;
     this.store.markSent(id, offsets, now);
     if (snoozed) this.store.snoozeTodo(userId, id, null);
-  }
-
-  private async handleAssignment(a: Assignment) {
-    const members = this.store.members(a.teacherId);
-    if (a.dueAt <= this.now()) {
-      if (members.length) {
-        const status = assignmentStatus(a, members, this.store.submissions(a.id), this.now(), '📊 과제 마감 결과');
-        if ((await this.notifier.send(a.teacherId, status)) === 'failed') return;
-      }
-      this.store.closeAssignment(a.id, this.now());
-      return;
-    }
-    for (const member of members) await this.guard(`과제 ${a.id} 안내`, () => this.alertStudent(a, member));
-  }
-
-  private async alertStudent(a: Assignment, member: Member) {
-    const now = this.now();
-    const teacher = this.store.findUser(a.teacherId);
-    if (!teacher || !this.store.findAssignment(a.id) || this.store.submissions(a.id).has(member.studentId)) return;
-
-    const sent = this.store.sentAssignmentOffsets(a.id, member.studentId);
-    const from = Math.max(a.alertFrom, member.joinedAt, teacher.alertFrom);
-    const offsets = offsetsToSend(a.dueAt, teacher.offsets, from, now, sent);
-    const isNew = !sent.has(ANNOUNCE);
-    if (!isNew && !offsets.length) return;
-
-    if ((await this.notifier.send(member.studentId, assignmentNotice(a, isNew, now))) === 'failed') return;
-    this.store.markAssignmentSent(a.id, member.studentId, [ANNOUNCE, ...offsets], now);
   }
 }

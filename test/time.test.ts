@@ -57,8 +57,10 @@ test('한국 시간 자정 기준으로 D-Day를 센다', () => {
 
 test('알림 시점과 브리핑 시간을 해석한다', () => {
   assert.deepEqual(parseOffsets('3시간 전, 1일, 3일 1일'), [4320, 1440, 180]);
+  assert.deepEqual(parseOffsets('1달, 하루, 1시간, 30분, 1분'), [43200, 1440, 60, 30, 1]);
+  assert.deepEqual(parseOffsets('한 달 전, 2개월, 1주 전'), [86400, 43200, 10080]);
   assert.deepEqual(parseOffsets('끄기'), []);
-  for (const s of ['내일', '3', '3일, 아무때나', '0분', '31일']) assert.throws(() => parseOffsets(s), InputError, s);
+  for (const s of ['내일', '3', '3일, 아무때나', '0분', '13달']) assert.throws(() => parseOffsets(s), InputError, s);
   assert.equal(parseBriefing('7:30'), '07:30');
   assert.equal(parseBriefing('6시'), '06:00');
   assert.equal(parseBriefing('오전 7시 반'), '07:30');

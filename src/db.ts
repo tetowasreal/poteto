@@ -1,9 +1,8 @@
 import Database from 'better-sqlite3';
-import { randomInt } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-export const CATEGORIES = ['수업', '평가', '행정', '상담', '기타'] as const;
+export const CATEGORIES = ['수업', '과제', '시험', '평가', '행정', '상담', '기타'] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 export interface User {
@@ -16,7 +15,6 @@ export interface User {
   briefedOn: string | null;
   /** 이 시각 이전의 알림 시점은 지나간 것으로 본다 */
   alertFrom: number;
-  classCode: string | null;
 }
 
 export interface Todo {
@@ -32,36 +30,18 @@ export interface Todo {
   alertFrom: number;
 }
 
-export interface Member {
-  teacherId: string;
-  studentId: string;
-  name: string;
-  joinedAt: number;
-}
-
-export interface Assignment {
-  id: number;
-  teacherId: string;
-  title: string;
-  dueAt: number;
-  memo: string | null;
-  alertFrom: number;
-  closedAt: number | null;
-}
-
 export type NewTodo = Pick<Todo, 'title' | 'category' | 'dueAt' | 'memo' | 'weekly'>;
 
-/** assignment_alerts에서 '새 과제 안내'를 뜻하는 값 */
-export const ANNOUNCE = -1;
+/** 처음 쓰는 사람의 알림 시점: 1달(30일), 하루, 1시간, 30분, 1분 전 */
+export const DEFAULT_OFFSETS = [43200, 1440, 60, 30, 1];
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
   id         TEXT PRIMARY KEY,
-  offsets    TEXT NOT NULL DEFAULT '[4320,1440,180]',
+  offsets    TEXT NOT NULL,
   briefing   TEXT DEFAULT '07:30',
   briefedOn  TEXT,
-  alertFrom  INTEGER NOT NULL DEFAULT 0,
-  classCode  TEXT UNIQUE
+  alertFrom  INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS todos (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -82,35 +62,6 @@ CREATE TABLE IF NOT EXISTS todo_alerts (
   sentAt    INTEGER NOT NULL,
   PRIMARY KEY (todoId, offsetMin)
 );
-CREATE TABLE IF NOT EXISTS members (
-  teacherId TEXT NOT NULL REFERENCES users(id),
-  studentId TEXT NOT NULL,
-  name      TEXT NOT NULL,
-  joinedAt  INTEGER NOT NULL,
-  PRIMARY KEY (teacherId, studentId)
-);
-CREATE TABLE IF NOT EXISTS assignments (
-  id        INTEGER PRIMARY KEY AUTOINCREMENT,
-  teacherId TEXT NOT NULL REFERENCES users(id),
-  title     TEXT NOT NULL,
-  dueAt     INTEGER NOT NULL,
-  memo      TEXT,
-  alertFrom INTEGER NOT NULL,
-  closedAt  INTEGER
-);
-CREATE TABLE IF NOT EXISTS assignment_alerts (
-  assignmentId INTEGER NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
-  studentId    TEXT NOT NULL,
-  offsetMin    INTEGER NOT NULL,
-  sentAt       INTEGER NOT NULL,
-  PRIMARY KEY (assignmentId, studentId, offsetMin)
-);
-CREATE TABLE IF NOT EXISTS submissions (
-  assignmentId INTEGER NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
-  studentId    TEXT NOT NULL,
-  submittedAt  INTEGER NOT NULL,
-  PRIMARY KEY (assignmentId, studentId)
-);
 `;
 
 type Row = Record<string, unknown>;
@@ -127,6 +78,16 @@ export class Store {
     this.db.pragma('journal_mode = WAL');
     this.db.pragma('foreign_keys = ON');
     this.db.exec(SCHEMA);
+    this.migrate(Date.now());
+  }
+
+  /** 예전 버전에서 만든 DB를 지금 버전에 맞춘다. */
+  private migrate(now: number) {
+    if (this.db.pragma('user_version', { simple: true }) === 0) {
+      // 예전 기본값(3일, 1일, 3시간 전)을 그대로 쓰던 사람만 새 기본값으로 바꾼다. 직접 고른 설정은 건드리지 않는다.
+      this.run("UPDATE users SET offsets = ?, alertFrom = ? WHERE offsets = '[4320,1440,180]'", JSON.stringify(DEFAULT_OFFSETS), now);
+      this.db.pragma('user_version = 1');
+    }
   }
 
   close() {
@@ -152,7 +113,7 @@ export class Store {
 
   /** 처음 쓰는 사람이면 기본 설정으로 등록한다. */
   ensureUser(id: string): User {
-    this.run('INSERT OR IGNORE INTO users (id) VALUES (?)', id);
+    this.run('INSERT OR IGNORE INTO users (id, offsets) VALUES (?, ?)', id, JSON.stringify(DEFAULT_OFFSETS));
     return this.findUser(id)!;
   }
 
@@ -246,100 +207,5 @@ export class Store {
       this.run('UPDATE todos SET weekly = 0 WHERE id = ?', todo.id);
       return this.addTodo(todo.userId, { ...todo, dueAt: nextDueAt, weekly: true }, now);
     })();
-  }
-
-  // ── 학급과 과제 ───────────────────────────────────────
-
-  classCode(teacherId: string): string {
-    const user = this.ensureUser(teacherId);
-    if (user.classCode) return user.classCode;
-    // 0/O, 1/I처럼 헷갈리는 글자는 뺐다.
-    const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    for (;;) {
-      const code = Array.from({ length: 6 }, () => letters[randomInt(letters.length)]).join('');
-      if (this.get('SELECT 1 FROM users WHERE classCode = ?', code)) continue;
-      this.run('UPDATE users SET classCode = ? WHERE id = ?', code, teacherId);
-      return code;
-    }
-  }
-
-  teacherByCode(code: string): User | undefined {
-    const row = this.get('SELECT * FROM users WHERE classCode = ?', code);
-    return row && toUser(row);
-  }
-
-  /** 이미 참여한 학생이면 이름만 바꾼다. */
-  joinClass(teacherId: string, studentId: string, name: string, now: number) {
-    this.run(
-      'INSERT INTO members VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET name = excluded.name',
-      teacherId, studentId, name, now,
-    );
-  }
-
-  removeMember(teacherId: string, studentId: string) {
-    this.run('DELETE FROM members WHERE teacherId = ? AND studentId = ?', teacherId, studentId);
-  }
-
-  members(teacherId: string): Member[] {
-    return this.all('SELECT * FROM members WHERE teacherId = ? ORDER BY name, studentId', teacherId) as unknown as Member[];
-  }
-
-  isMember(teacherId: string, studentId: string): boolean {
-    return !!this.get('SELECT 1 FROM members WHERE teacherId = ? AND studentId = ?', teacherId, studentId);
-  }
-
-  addAssignment(teacherId: string, a: Pick<Assignment, 'title' | 'dueAt' | 'memo'>, now: number): Assignment {
-    const { lastInsertRowid } = this.run(
-      'INSERT INTO assignments (teacherId, title, dueAt, memo, alertFrom) VALUES (?, ?, ?, ?, ?)',
-      teacherId, a.title, a.dueAt, a.memo, now,
-    );
-    return this.findAssignment(Number(lastInsertRowid))!;
-  }
-
-  findAssignment(id: number): Assignment | undefined {
-    return this.get('SELECT * FROM assignments WHERE id = ?', id) as unknown as Assignment | undefined;
-  }
-
-  /** 최근 마감 순. */
-  assignments(teacherId: string): Assignment[] {
-    return this.all('SELECT * FROM assignments WHERE teacherId = ? ORDER BY dueAt DESC, id DESC', teacherId) as unknown as Assignment[];
-  }
-
-  openAssignments(): Assignment[] {
-    return this.all('SELECT * FROM assignments WHERE closedAt IS NULL ORDER BY dueAt, id') as unknown as Assignment[];
-  }
-
-  closeAssignment(id: number, now: number) {
-    this.run('UPDATE assignments SET closedAt = ? WHERE id = ?', now, id);
-  }
-
-  deleteAssignment(teacherId: string, id: number) {
-    this.run('DELETE FROM assignments WHERE id = ? AND teacherId = ?', id, teacherId);
-  }
-
-  /** 이미 제출했으면 false. 처음 제출한 시각이 그대로 남는다. */
-  submit(assignmentId: number, studentId: string, now: number): boolean {
-    return this.run('INSERT OR IGNORE INTO submissions VALUES (?, ?, ?)', assignmentId, studentId, now).changes === 1;
-  }
-
-  /** studentId -> 제출 시각 */
-  submissions(assignmentId: number): Map<string, number> {
-    return new Map(
-      this.all('SELECT * FROM submissions WHERE assignmentId = ?', assignmentId)
-        .map((r) => [r.studentId as string, r.submittedAt as number]),
-    );
-  }
-
-  sentAssignmentOffsets(assignmentId: number, studentId: string): Set<number> {
-    return new Set(
-      this.all('SELECT offsetMin FROM assignment_alerts WHERE assignmentId = ? AND studentId = ?', assignmentId, studentId)
-        .map((r) => r.offsetMin as number),
-    );
-  }
-
-  markAssignmentSent(assignmentId: number, studentId: string, offsets: number[], now: number) {
-    for (const o of offsets) {
-      this.run('INSERT OR IGNORE INTO assignment_alerts VALUES (?, ?, ?, ?)', assignmentId, studentId, o, now);
-    }
   }
 }

@@ -3,7 +3,7 @@ import {
 } from 'discord.js';
 import { CATEGORIES } from '../db.js';
 
-export const LIMITS = { title: 100, memo: 500, name: 20 };
+export const LIMITS = { title: 100, memo: 500 };
 
 const title = (required: boolean) => (o: SlashCommandStringOption) =>
   o.setName('제목').setDescription('무엇을 해야 하나요?').setRequired(required).setMaxLength(LIMITS.title);
@@ -17,8 +17,6 @@ const memo = (description: string) => (o: SlashCommandStringOption) =>
   o.setName('메모').setDescription(description).setMaxLength(LIMITS.memo);
 const todo = (o: SlashCommandStringOption) =>
   o.setName('일정').setDescription('목록에서 고르세요').setRequired(true).setAutocomplete(true);
-const assignment = (o: SlashCommandStringOption) =>
-  o.setName('과제').setDescription('목록에서 고르세요').setRequired(true).setAutocomplete(true);
 
 const command = (name: string, description: string) =>
   new SlashCommandBuilder()
@@ -48,18 +46,7 @@ export const definitions = [
     .addBooleanOption((o) => o.setName('반복').setDescription('매주 반복할까요?')),
   command('삭제', '등록한 일정을 지웁니다').addStringOption(todo),
   command('설정', '알림 시점과 아침 브리핑 시간을 보거나 바꿉니다')
-    .addStringOption((o) => o.setName('알림').setDescription('예: 3일, 1일, 3시간 (끄려면 끄기)').setMaxLength(100))
+    .addStringOption((o) => o.setName('알림').setDescription('예: 1달, 하루, 1시간, 30분, 1분 (끄려면 끄기)').setMaxLength(100))
     .addStringOption((o) => o.setName('브리핑').setDescription('예: 07:30 (끄려면 끄기)').setMaxLength(20)),
-  command('과제', '학생 과제를 안내하고 제출을 확인합니다')
-    .addSubcommand((s) => s.setName('등록').setDescription('과제를 내고 학생들에게 안내합니다')
-      .addStringOption(title(true)).addStringOption(due(true)).addStringOption(memo('학생에게 전할 내용')))
-    .addSubcommand((s) => s.setName('현황').setDescription('누가 제출했는지 봅니다').addStringOption(assignment))
-    .addSubcommand((s) => s.setName('삭제').setDescription('과제와 제출 기록을 지웁니다').addStringOption(assignment))
-    .addSubcommand((s) => s.setName('학생').setDescription('참여 코드와 참여한 학생을 봅니다'))
-    .addSubcommand((s) => s.setName('내보내기').setDescription('학생을 명단에서 뺍니다')
-      .addStringOption((o) => o.setName('학생').setDescription('목록에서 고르세요').setRequired(true).setAutocomplete(true))),
-  command('참여', '(학생용) 선생님의 과제 알림을 받습니다')
-    .addStringOption((o) => o.setName('코드').setDescription('선생님께 받은 6자리 코드').setRequired(true).setMaxLength(10))
-    .addStringOption((o) => o.setName('이름').setDescription('선생님이 알아볼 이름 (예: 10301 홍길동)').setRequired(true).setMaxLength(LIMITS.name)),
   command('도움말', '사용법을 봅니다'),
 ];

@@ -1,12 +1,10 @@
 import { type ButtonInteraction, type ChatInputCommandInteraction, escapeMarkdown } from 'discord.js';
 import type { Category, Todo } from '../db.js';
-import { InputError, MINUTE, formatDue, kst, parseBriefing, parseDue, parseOffsets } from '../time.js';
+import { InputError, MINUTE, SNOOZE_MINUTES, canSnooze, formatDue, kst, parseBriefing, parseDue, parseOffsets } from '../time.js';
 import { helpView, notice, settingsView, todayView, todoDone, todoList, todoSaved, weekView } from '../views.js';
 import { type Context, pick, required } from './context.js';
 
 type Handler = (i: ChatInputCommandInteraction, ctx: Context) => Promise<unknown>;
-
-const SNOOZE_MINUTES = 60;
 
 const chosenTodo = (i: ChatInputCommandInteraction, { store }: Context): Todo =>
   pick(store.openTodos(i.user.id), i.options.getString('일정', true), '일정');
@@ -106,8 +104,8 @@ export async function todoButton(i: ButtonInteraction, action: string, id: numbe
   }
 
   const until = at + SNOOZE_MINUTES * MINUTE;
-  if (todo.dueAt > at && todo.dueAt <= until) {
-    return i.reply(notice('미룰 수 없어요', `마감이 1시간도 남지 않았어요. (${formatDue(todo.dueAt, at)})`, 'urgent'));
+  if (!canSnooze(todo.dueAt, at)) {
+    return i.reply(notice('미룰 수 없어요', `마감까지 1시간이 남지 않았어요. (${formatDue(todo.dueAt, at)})`, 'urgent'));
   }
   store.snoozeTodo(i.user.id, id, until);
   return i.update({

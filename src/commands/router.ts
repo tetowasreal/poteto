@@ -2,7 +2,6 @@ import type { AutocompleteInteraction, ButtonInteraction, ChatInputCommandIntera
 import { InputError, dDay, formatDue, kst, parseDue } from '../time.js';
 import { notice } from '../views.js';
 import type { Context } from './context.js';
-import { homeworkButton, homeworkCommand, joinCommand } from './homework.js';
 import { plannerCommands, skipPassedBriefing, todoButton } from './planner.js';
 
 /** 명령어 처리부: 디스코드에서 온 명령어, 버튼, 자동완성을 담당 함수로 넘긴다. */
@@ -28,23 +27,15 @@ async function replyError(i: Interaction, error: unknown) {
 
 async function command(i: ChatInputCommandInteraction, ctx: Context) {
   const { store, notifier } = ctx;
-  if (i.commandName === '참여') {
-    await joinCommand(i, ctx);
-    return checkReachable();
-  }
-
   const isNew = !store.findUser(i.user.id);
   const user = store.ensureUser(i.user.id);
   if (isNew) skipPassedBriefing(user.id, user.briefing, ctx);
 
   // 처음 쓴 명령어가 입력 오류로 끝나도 연결 확인은 해야 한다. 다음부터는 처음 쓰는 사람이 아니기 때문이다.
   try {
-    if (i.commandName === '과제') await homeworkCommand(i, ctx);
-    else {
-      const handler = plannerCommands[i.commandName];
-      if (!handler) throw new InputError('지금은 쓸 수 없는 명령어예요. 디스코드를 껐다 켠 뒤 `/도움말`을 확인해 주세요.');
-      await handler(i, ctx);
-    }
+    const handler = plannerCommands[i.commandName];
+    if (!handler) throw new InputError('지금은 쓸 수 없는 명령어예요. 디스코드를 껐다 켠 뒤 `/도움말`을 확인해 주세요.');
+    await handler(i, ctx);
   } catch (error) {
     if (!isNew) throw error;
     await replyError(i, error);
@@ -67,7 +58,7 @@ async function command(i: ChatInputCommandInteraction, ctx: Context) {
 async function button(i: ButtonInteraction, ctx: Context) {
   const [area, action, id] = i.customId.split(':');
   if (area === 'todo') await todoButton(i, action!, Number(id), ctx);
-  else if (area === 'hw') await homeworkButton(i, action!, Number(id), ctx);
+  else throw new InputError('지금은 쓸 수 없는 버튼이에요.'); // 예전 버전이 보낸 메시지에 남아 있는 버튼
 }
 
 async function autocomplete(i: AutocompleteInteraction, { store, now }: Context) {
@@ -92,12 +83,6 @@ async function autocomplete(i: AutocompleteInteraction, { store, now }: Context)
     for (const t of store.openTodos(i.user.id)) {
       if (t.title.includes(text)) add(`${dDay(t.dueAt, at)} · ${t.title}`, `#${t.id}`);
     }
-  } else if (name === '과제') {
-    for (const a of store.assignments(i.user.id)) {
-      if (a.title.includes(text)) add(`${dDay(a.dueAt, at)} · ${a.title}`, `#${a.id}`);
-    }
-  } else if (name === '학생') {
-    for (const m of store.members(i.user.id)) if (m.name.includes(text)) add(m.name, m.studentId);
   }
   await i.respond(choices.slice(0, 25));
 }

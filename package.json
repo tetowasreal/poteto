@@ -1,7 +1,7 @@
 {
   "name": "deadline-bot",
   "version": "1.0.0",
-  "description": "마감 알리미 - 선생님을 위한 플래너형 디스코드 봇",
+  "description": "마감 알리미 - 선생님과 학생을 위한 플래너형 디스코드 봇",
   "private": true,
   "type": "module",
   "engines": {

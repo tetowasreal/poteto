@@ -1,20 +1,27 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import Database from 'better-sqlite3';
 import { definitions } from '../src/commands/definitions.js';
+import { Store } from '../src/db.js';
 import { World, at } from './helpers.js';
 
 const T = '10';
+const OLD = '3일, 1일, 3시간';
 const add = (w: World, title: string, due: string, extra = {}, user = T) =>
   w.run(user, '추가', { 제목: title, 분류: '행정', 마감: due, ...extra });
 
 test('명령어 정의가 디스코드 규칙에 맞는다', () => {
   const json = definitions.map((d) => d.toJSON());
-  assert.equal(json.length, 11);
+  assert.equal(json.length, 9);
   for (const c of json) assert.deepEqual(c.contexts, [1]);
 });
 
 test('3일, 1일, 3시간 전에 한 번씩 알리고 아침마다 브리핑한다', async () => {
   const w = new World('2026-12-21T10:00');
+  await w.run(T, '설정', { 알림: OLD });
   const reply = await add(w, '공문 회신', '12/25 18:00', { 메모: '교육청' });
   assert.match(reply, /공문 회신/);
   assert.match(reply, /D-4/);
@@ -32,8 +39,52 @@ test('3일, 1일, 3시간 전에 한 번씩 알리고 아침마다 브리핑한�
   assert.match(briefings[3]![1].text, /공문 회신/);
 });
 
+test('기본 설정은 1달, 하루, 1시간, 30분, 1분 전에 알린다', async () => {
+  const w = new World('2026-12-01T10:00');
+  const reply = await add(w, '기말고사', '2027-01-15 09:00', { 분류: '시험' });
+  assert.match(reply, /12\/16\(수\) 09:00, 2027\/1\/14\(목\) 09:00, 2027\/1\/15\(금\) 08:00, 2027\/1\/15\(금\) 08:30, 2027\/1\/15\(금\) 08:59/);
+  assert.match(await w.run(T, '설정', { 브리핑: '끄기' }), /1달 전, 1일 전, 1시간 전, 30분 전, 1분 전/);
+  const log = [];
+  for (const [from, to] of [['2026-12-16T08:58', '2026-12-16T09:05'], ['2027-01-14T08:58', '2027-01-14T09:05'], ['2027-01-15T07:58', '2027-01-15T09:10']] as const) {
+    w.time = at(from);
+    log.push(...(await w.advanceTo(to)));
+  }
+  assert.deepEqual(log.map(([t]) => t), ['12-16 09:00', '01-14 09:00', '01-15 08:00', '01-15 08:30', '01-15 08:59']);
+  assert.match(log[4]![1].text, /기말고사 · 1분 남았어요/);
+  // 1시간 안에 마감이면 미룰 수 없으니 미루기 버튼도 보이지 않는다.
+  assert.deepEqual(log.map(([, d]) => d.buttons.length), [2, 2, 1, 1, 1]);
+});
+
+test('예전 DB를 열면 예전 기본 알림만 새 기본값으로 바꾸고, 일정은 그대로 둔다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deadline-bot-'));
+  const path = join(dir, 'old.db');
+  const db = new Database(path);
+  db.exec(`CREATE TABLE users (id TEXT PRIMARY KEY, offsets TEXT NOT NULL DEFAULT '[4320,1440,180]', briefing TEXT DEFAULT '07:30',
+      briefedOn TEXT, alertFrom INTEGER NOT NULL DEFAULT 0, classCode TEXT UNIQUE);
+    INSERT INTO users (id) VALUES ('1');
+    INSERT INTO users (id, offsets) VALUES ('2', '[1]');`);
+  db.close();
+  for (let i = 0; i < 2; i++) {
+    const store = new Store(path);
+    if (i === 0) store.addTodo('1', { title: '공문', category: '행정', dueAt: at('2030-01-01T09:00'), memo: null, weekly: false }, 0);
+    assert.deepEqual(store.findUser('1')!.offsets, [43200, 1440, 60, 30, 1]);
+    assert.ok(store.findUser('1')!.alertFrom > 0);
+    assert.deepEqual(store.findUser('2')!.offsets, [1]);
+    assert.deepEqual(store.ensureUser('3').offsets, [43200, 1440, 60, 30, 1]);
+    assert.equal(store.openTodos('1').length, 1);
+    store.close();
+  }
+  rmSync(dir, { recursive: true });
+});
+
+test('없어진 과제 기능의 버튼을 눌러도 안내한다', async () => {
+  const w = new World('2026-12-21T10:00');
+  assert.match(await w.press(T, 'hw:submit:1'), /쓸 수 없는 버튼/);
+});
+
 test('완료하면 알림이 멈춘다', async () => {
   const w = new World('2026-12-21T10:00');
+  await w.run(T, '설정', { 알림: OLD });
   await add(w, '성적 입력', '12/24 18:00');
   await w.run(T, '설정', { 브리핑: '끄기' });
   await w.advanceTo('2026-12-23T18:00');
@@ -45,6 +96,7 @@ test('완료하면 알림이 멈춘다', async () => {
 
 test('미루면 1시간 뒤 다시 알리고, 마감이 임박하면 미룰 수 없다', async () => {
   const w = new World('2026-12-24T10:00');
+  await w.run(T, '설정', { 알림: OLD });
   await add(w, '상담', '18:00');
   await w.advanceTo('2026-12-24T15:10');
   assert.match(await w.press(T, 'todo:snooze:1'), /16:10에 다시/);
@@ -64,6 +116,7 @@ test('미뤄 둔 동안에는 다른 알림 시점이 와도 알리지 않고, �
 
 test('봇이 꺼져 있던 동안 밀린 알림은 한 번만 보낸다', async () => {
   const w = new World('2026-12-20T10:00');
+  await w.run(T, '설정', { 알림: OLD });
   await add(w, '생기부', '12/24 18:00');
   await w.run(T, '설정', { 브리핑: '끄기' });
   w.time = at('2026-12-24T16:00');
@@ -75,6 +128,7 @@ test('봇이 꺼져 있던 동안 밀린 알림은 한 번만 보낸다', async 
 
 test('전송에 실패하면 다음 주기에 다시 보내고, 차단이면 그만둔다', async () => {
   const w = new World('2026-12-24T10:00');
+  await w.run(T, '설정', { 알림: OLD });
   await add(w, '상담', '18:00');
   w.dmError.set(T, { status: 500, code: 0 });
   assert.equal((await w.advanceTo('2026-12-24T15:03')).length, 0);
@@ -84,6 +138,7 @@ test('전송에 실패하면 다음 주기에 다시 보내고, 차단이면 그
   const b = new World('2026-12-24T10:00');
   b.dmError.set(T, { status: 403, code: 50278 });
   assert.match(await add(b, '상담', '18:00'), /알림을 보낼 수 없어요/);
+  await b.run(T, '설정', { 알림: OLD });
   await b.advanceTo('2026-12-24T15:01');
   assert.deepEqual([...b.store.sentOffsets(1)], [180]);
 });
@@ -102,6 +157,7 @@ test('반복 일정은 완료 여부와 상관없이 다음 주에 한 번만 �
 
 test('마감을 고치면 알림을 다시 계산하고, 다른 값은 그대로 둔다', async () => {
   const w = new World('2026-12-21T10:00');
+  await w.run(T, '설정', { 알림: OLD });
   await add(w, '공문', '12/22 18:00', { 메모: '중요' });
   await w.run(T, '설정', { 브리핑: '끄기' });
   await w.advanceTo('2026-12-22T15:00');
@@ -166,7 +222,7 @@ test('마감을 입력하는 동안 해석 결과를 보여준다', async () => 
 
 test('모든 명령어에 응답한다', async () => {
   const w = new World('2026-12-21T10:00');
-  for (const c of ['도움말', '설정', '오늘', '이번주', '목록', '과제 학생']) assert.ok(await w.run(T, c), c);
+  for (const c of ['도움말', '설정', '오늘', '이번주', '목록']) assert.ok(await w.run(T, c), c);
 });
 
 test('처음 쓴 명령어가 입력 오류로 끝나도 알림 연결을 확인한다', async () => {

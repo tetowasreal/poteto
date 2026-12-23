@@ -82,12 +82,11 @@ export class World {
     return out;
   }
 
-  /** run('10', '추가', {제목: '...'}) 또는 run('10', '과제 등록', {...}). 응답을 모두 이어 붙여 돌려준다. */
-  async run(user: string, command: string, options: Record<string, string | boolean> = {}): Promise<string> {
-    const [name, sub] = command.split(' ');
+  /** run('10', '추가', {제목: '...'}). 응답을 모두 이어 붙여 돌려준다. */
+  async run(user: string, name: string, options: Record<string, string | boolean> = {}): Promise<string> {
     const opts = Object.entries(options).map(([n, value]) => ({ name: n, type: typeof value === 'boolean' ? 5 : 3, value }));
     const out = await this.interact(user, 2, {
-      id: '5', name, type: 1, options: sub ? [{ name: sub, type: 1, options: opts }] : opts,
+      id: '5', name, type: 1, options: opts,
     });
     return out.map(textOf).join('\n');
   }
@@ -99,10 +98,9 @@ export class World {
     return out.map(textOf).join('\n');
   }
 
-  async complete(user: string, command: string, option: string, value: string): Promise<{ name: string; value: string }[]> {
-    const [name, sub] = command.split(' ');
+  async complete(user: string, name: string, option: string, value: string): Promise<{ name: string; value: string }[]> {
     const opts = [{ name: option, type: 3, value, focused: true }];
-    const out = await this.interact(user, 4, { id: '5', name, type: 1, options: sub ? [{ name: sub, type: 1, options: opts }] : opts });
+    const out = await this.interact(user, 4, { id: '5', name, type: 1, options: opts });
     return out[0].choices;
   }
 

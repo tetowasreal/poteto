@@ -2,6 +2,8 @@ import { DateTime } from 'luxon';
 
 export const ZONE = 'Asia/Seoul';
 export const MINUTE = 60_000;
+export const SNOOZE_MINUTES = 60;
+const MONTH = 30 * 1440; // 분
 
 const WEEKDAYS = '월화수목금토일';
 const weekdayOf = (dt: DateTime) => WEEKDAYS[dt.weekday - 1];
@@ -38,6 +40,14 @@ export function formatDuration(minutes: number): string {
   const parts = [d && `${d}일`, h && `${h}시간`, m && `${m}분`].filter(Boolean);
   return parts.join(' ') || '0분';
 }
+
+/** 설정한 알림 시점. 30일은 1달로 센다. */
+export function formatOffset(minutes: number): string {
+  return minutes % MONTH === 0 ? `${minutes / MONTH}달` : formatDuration(minutes);
+}
+
+/** 미루면 1시간 뒤에 다시 알리므로, 그 전에 마감이 오면 미룰 수 없다. 이미 지난 마감은 미뤄도 된다. */
+export const canSnooze = (dueAt: number, now: number) => dueAt <= now || dueAt > now + SNOOZE_MINUTES * MINUTE;
 
 export function remaining(ms: number, now: number): string {
   // 1분 주기로 확인하느라 생기는 몇 초의 오차로 '2일 23시간 59분'이 되지 않도록 반올림한다.
@@ -152,17 +162,18 @@ export function parseDue(input: string, nowMs: number): number {
 
 const isOff = (input: string) => /^(끄기|끔|off|없음)$/i.test(input.trim());
 
-/** '3일, 1일, 3시간' -> [4320, 1440, 180] */
+/** '1달, 하루, 1시간' -> [43200, 1440, 60] */
 export function parseOffsets(input: string): number[] {
   if (isOff(input)) return [];
-  const pattern = /(\d{1,5})\s*(일|시간|분)(?:\s*전)?/g;
-  const found = [...input.matchAll(pattern)];
-  if (!found.length || input.replace(pattern, '').replace(/[,\s]/g, '')) {
-    throw new InputError('알림 시점은 `3일, 1일, 3시간`처럼 쉼표로 나눠 써 주세요. 끄려면 `끄기`라고 써 주세요.');
+  const text = input.replace(/한\s*달/g, '1달').replace(/하루/g, '1일');
+  const pattern = /(\d{1,6})\s*(달|개월|주|일|시간|분)(?:\s*전)?/g;
+  const found = [...text.matchAll(pattern)];
+  if (!found.length || text.replace(pattern, '').replace(/[,\s]/g, '')) {
+    throw new InputError('알림 시점은 `1달, 하루, 1시간, 30분, 1분`처럼 쉼표로 나눠 써 주세요. 끄려면 `끄기`라고 써 주세요.');
   }
-  const unit = { 일: 1440, 시간: 60, 분: 1 };
+  const unit = { 달: MONTH, 개월: MONTH, 주: 7 * 1440, 일: 1440, 시간: 60, 분: 1 };
   const offsets = [...new Set(found.map((m) => Number(m[1]) * unit[m[2] as keyof typeof unit]))].sort((a, b) => b - a);
-  if (offsets.some((o) => o < 1 || o > 30 * 1440)) throw new InputError('알림 시점은 1분 전부터 30일 전까지 정할 수 있어요.');
+  if (offsets.some((o) => o < 1 || o > 12 * MONTH)) throw new InputError('알림 시점은 1분 전부터 12달 전까지 정할 수 있어요.');
   if (offsets.length > 10) throw new InputError('알림 시점은 10개까지 정할 수 있어요.');
   return offsets;
 }
