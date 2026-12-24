@@ -11,7 +11,7 @@ const store = new Store(config.dbPath);
 // 슬래시 명령어와 DM 전송만 쓰므로 메시지를 읽는 권한(intent)은 하나도 필요 없다.
 const client = new Client({ intents: [] });
 const notifier = new DiscordNotifier(client);
-const context = { store, notifier, now: Date.now, random: Math.random, sleep: (ms: number) => sleep(ms) };
+const context = { store, notifier, screens: notifier, now: Date.now, random: Math.random, sleep: (ms: number) => sleep(ms) };
 const scheduler = new Scheduler(store, notifier);
 
 client.on(Events.InteractionCreate, (interaction) => handleInteraction(interaction, context));

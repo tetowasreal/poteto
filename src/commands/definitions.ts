@@ -49,5 +49,7 @@ export const definitions = [
     .addStringOption((o) => o.setName('알림').setDescription('예: 1달, 하루, 1시간, 30분, 1분 (끄려면 끄기)').setMaxLength(100))
     .addStringOption((o) => o.setName('브리핑').setDescription('예: 07:30 (끄려면 끄기)').setMaxLength(20)),
   command('도움말', '사용법을 봅니다'),
-  command('게임', '심심할 때'), // 일부러 /도움말에는 적지 않았다
+  // 일부러 /도움말에는 적지 않았다
+  command('게임', '심심할 때')
+    .addStringOption((o) => o.setName('코드').setDescription('친구가 알려준 방 코드').setMaxLength(10)),
 ];

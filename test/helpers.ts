@@ -19,6 +19,8 @@ export class World {
   store = new Store(':memory:');
   dms: Dm[] = [];
   random: () => number = Math.random;
+  /** 사용자 id -> 봇이 보낸 마지막 메시지의 지금 모습 */
+  screen = new Map<string, { text: string; buttons: string[]; edits: number }>();
   /** 마지막 응답에 달린 버튼 */
   buttons: string[] = [];
   /** 사용자 id -> DM을 보낼 때 돌려줄 오류 */
@@ -37,7 +39,7 @@ export class World {
     const now = () => this.time;
     this.scheduler = new Scheduler(this.store, notifier, now);
     this.client.on('interactionCreate', (i: Interaction) => {
-      this.pending = handleInteraction(i, { store: this.store, notifier, now, random: () => this.random(), sleep: async () => {} });
+      this.pending = handleInteraction(i, { store: this.store, notifier, screens: notifier, now, random: () => this.random(), sleep: async () => {} });
     });
   }
   private pending: Promise<void> = Promise.resolve();
@@ -58,6 +60,11 @@ export class World {
       const error = this.dmError.get(m[1]!);
       if (error) return json({ code: error.code, message: 'error' }, error.status);
       this.dms.push({ to: m[1]!, text: textOf(body), buttons: buttonsOf(body) });
+      this.screen.set(m[1]!, { text: textOf(body), buttons: buttonsOf(body), edits: 0 });
+      return json(message(`9${m[1]}`));
+    }
+    if ((m = path.match(/^\/channels\/9(\d+)\/messages\/\d+$/)) && init.method === 'PATCH') {
+      this.screen.set(m[1]!, { text: textOf(body), buttons: buttonsOf(body), edits: this.screen.get(m[1]!)!.edits + 1 });
       return json(message(`9${m[1]}`));
     }
     if ((m = path.match(/^\/interactions\/\d+\/(\w+)\/callback$/))) {
@@ -79,7 +86,7 @@ export class World {
       id: String(this.seq++), application_id: '1', type, token, version: 1, locale: 'ko', context: 1,
       channel: { id: `9${user}`, type: 1 }, channel_id: `9${user}`, app_permissions: '0', entitlements: [],
       authorizing_integration_owners: { 1: user }, attachment_size_limit: 1000,
-      user: { id: user, username: 'u', discriminator: '0', avatar: null }, data, ...extra,
+      user: { id: user, username: `u${user}`, discriminator: '0', avatar: null }, data, ...extra,
     });
     await this.pending;
     this.buttons = buttonsOf(out.at(-1) ?? {});

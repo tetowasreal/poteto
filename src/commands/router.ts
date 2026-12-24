@@ -27,6 +27,9 @@ async function replyError(i: Interaction, error: unknown) {
 }
 
 async function command(i: ChatInputCommandInteraction, ctx: Context) {
+  // 게임만 하러 온 사람에게 아침 브리핑이 가지 않도록, 게임은 사용자로 등록하지 않고 처리한다.
+  if (i.commandName === '게임') return gameCommand(i, ctx);
+
   const { store, notifier } = ctx;
   const isNew = !store.findUser(i.user.id);
   const user = store.ensureUser(i.user.id);
@@ -34,7 +37,7 @@ async function command(i: ChatInputCommandInteraction, ctx: Context) {
 
   // 처음 쓴 명령어가 입력 오류로 끝나도 연결 확인은 해야 한다. 다음부터는 처음 쓰는 사람이 아니기 때문이다.
   try {
-    const handler = i.commandName === '게임' ? gameCommand : plannerCommands[i.commandName];
+    const handler = plannerCommands[i.commandName];
     if (!handler) throw new InputError('지금은 쓸 수 없는 명령어예요. 디스코드를 껐다 켠 뒤 `/도움말`을 확인해 주세요.');
     await handler(i, ctx);
   } catch (error) {

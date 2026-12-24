@@ -1,10 +1,11 @@
 import type { Store } from '../db.js';
-import type { Notifier } from '../notifier.js';
+import type { Notifier, Screens } from '../notifier.js';
 import { InputError } from '../time.js';
 
 export interface Context {
   store: Store;
   notifier: Notifier;
+  screens: Screens;
   now: () => number;
   random: () => number;
   sleep: (ms: number) => Promise<unknown>;

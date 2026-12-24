@@ -8,6 +8,16 @@ import type { Message } from './views.js';
  */
 export type SendResult = 'sent' | 'blocked' | 'failed';
 
+/** 보낸 뒤에 내용을 바꿀 수 있는 메시지. 두 사람의 게임 화면을 함께 움직일 때 쓴다. */
+export interface Screen {
+  edit(message: Message): Promise<void>;
+}
+
+export interface Screens {
+  /** 보내지 못하면 null */
+  post(userId: string, message: Message): Promise<Screen | null>;
+}
+
 export interface Notifier {
   send(userId: string, message: Message): Promise<SendResult>;
 }
@@ -16,8 +26,21 @@ export interface Notifier {
 const BLOCKED_CODES = new Set<number | string>([50007, 50278, 10013]);
 
 /** 알림 전송부: 디스코드 개인 메시지로 알림을 보낸다. */
-export class DiscordNotifier implements Notifier {
+export class DiscordNotifier implements Notifier, Screens {
   constructor(private client: Client) {}
+
+  async post(userId: string, message: Message): Promise<Screen | null> {
+    try {
+      const sent = await this.client.users.send(userId, message);
+      return {
+        // 한 사람의 화면을 고치지 못해도 다른 사람의 게임은 계속되어야 한다.
+        edit: (next) => sent.edit(next).then(() => {}, (error) => console.error(`게임 화면을 고치지 못했습니다 (${userId}): ${error}`)),
+      };
+    } catch (error) {
+      console.error(`게임 화면을 보내지 못했습니다 (${userId}): ${error}`);
+      return null;
+    }
+  }
 
   async send(userId: string, message: Message): Promise<SendResult> {
     try {
