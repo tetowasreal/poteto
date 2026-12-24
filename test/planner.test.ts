@@ -15,7 +15,7 @@ const add = (w: World, title: string, due: string, extra = {}, user = T) =>
 
 test('명령어 정의가 디스코드 규칙에 맞는다', () => {
   const json = definitions.map((d) => d.toJSON());
-  assert.equal(json.length, 9);
+  assert.equal(json.length, 10);
   for (const c of json) assert.deepEqual(c.contexts, [1]);
 });
 

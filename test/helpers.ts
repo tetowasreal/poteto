@@ -18,6 +18,9 @@ export class World {
   time: number;
   store = new Store(':memory:');
   dms: Dm[] = [];
+  random: () => number = Math.random;
+  /** 마지막 응답에 달린 버튼 */
+  buttons: string[] = [];
   /** 사용자 id -> DM을 보낼 때 돌려줄 오류 */
   dmError = new Map<string, { status: number; code: number }>();
   client: Client;
@@ -34,7 +37,7 @@ export class World {
     const now = () => this.time;
     this.scheduler = new Scheduler(this.store, notifier, now);
     this.client.on('interactionCreate', (i: Interaction) => {
-      this.pending = handleInteraction(i, { store: this.store, notifier, now });
+      this.pending = handleInteraction(i, { store: this.store, notifier, now, random: () => this.random(), sleep: async () => {} });
     });
   }
   private pending: Promise<void> = Promise.resolve();
@@ -79,6 +82,7 @@ export class World {
       user: { id: user, username: 'u', discriminator: '0', avatar: null }, data, ...extra,
     });
     await this.pending;
+    this.buttons = buttonsOf(out.at(-1) ?? {});
     return out;
   }
 

@@ -6,6 +6,8 @@ export interface Context {
   store: Store;
   notifier: Notifier;
   now: () => number;
+  random: () => number;
+  sleep: (ms: number) => Promise<unknown>;
 }
 
 /** 자동완성으로 고른 값('#12')이면 번호로, 직접 입력했으면 제목으로 찾는다. */

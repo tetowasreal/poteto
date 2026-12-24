@@ -2,6 +2,7 @@ import type { AutocompleteInteraction, ButtonInteraction, ChatInputCommandIntera
 import { InputError, dDay, formatDue, kst, parseDue } from '../time.js';
 import { notice } from '../views.js';
 import type { Context } from './context.js';
+import { gameButton, gameCommand } from './game.js';
 import { plannerCommands, skipPassedBriefing, todoButton } from './planner.js';
 
 /** 명령어 처리부: 디스코드에서 온 명령어, 버튼, 자동완성을 담당 함수로 넘긴다. */
@@ -33,7 +34,7 @@ async function command(i: ChatInputCommandInteraction, ctx: Context) {
 
   // 처음 쓴 명령어가 입력 오류로 끝나도 연결 확인은 해야 한다. 다음부터는 처음 쓰는 사람이 아니기 때문이다.
   try {
-    const handler = plannerCommands[i.commandName];
+    const handler = i.commandName === '게임' ? gameCommand : plannerCommands[i.commandName];
     if (!handler) throw new InputError('지금은 쓸 수 없는 명령어예요. 디스코드를 껐다 켠 뒤 `/도움말`을 확인해 주세요.');
     await handler(i, ctx);
   } catch (error) {
@@ -58,6 +59,7 @@ async function command(i: ChatInputCommandInteraction, ctx: Context) {
 async function button(i: ButtonInteraction, ctx: Context) {
   const [area, action, id] = i.customId.split(':');
   if (area === 'todo') await todoButton(i, action!, Number(id), ctx);
+  else if (area === 'game') await gameButton(i, action!, Number(id), ctx);
   else throw new InputError('지금은 쓸 수 없는 버튼이에요.'); // 예전 버전이 보낸 메시지에 남아 있는 버튼
 }
 
